@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>TRACY — Offline B/W Trace App</title>
+<style>
+  :root{
+    --bg:#0e1016;--panel:#151a23;--panel-2:#1a2130;--ink:#e7ebf3;--muted:#9aa7b5;--line:#2a3144;--accent:#86b7ff;--accent-2:#a7d0ff;--radius:16px;--shadow:0 10px 30px rgba(0,0,0,.35)
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Inter,Arial;color:var(--ink);background:linear-gradient(160deg,#0f1115 0%,#0b0d12 100%)}
+  .shell{display:grid;grid-template-rows:auto 1fr;min-height:100dvh}
+  .logo{position:relative;display:flex;align-items:center;justify-content:center;gap:10px;padding:18px 16px;border-bottom:1px solid var(--line)}
+  .mark{display:inline-grid;place-items:center;width:44px;height:44px;border-radius:12px;background:linear-gradient(135deg,#172035,#0f1420);border:1px solid #22304e;box-shadow:var(--shadow);font-weight:900;letter-spacing:.5px}
+  .word{font-size:28px;font-weight:800;letter-spacing:2px;background:linear-gradient(180deg,var(--accent),var(--accent-2));-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:0 6px 24px rgba(134,183,255,.18)}
+  .logo small{position:absolute;right:16px;bottom:6px;font-size:10px;color:#9aa0ab}
+
+  .app{display:grid;grid-template-columns:340px 1fr;gap:16px;padding:16px;min-height:0}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);min-height:0}
+
+  /* Sidebar */
+  .side{display:grid;grid-template-rows:auto auto 1fr;min-height:0}
+  .side .head{padding:12px 14px;border-bottom:1px solid var(--line)}
+  .filters{display:flex;gap:8px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid var(--line)}
+  .filters input[type="search"]{flex:1;min-width:120px;background:#0f141f;border:1px solid #273049;border-radius:10px;padding:8px 10px;color:var(--ink)}
+  .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{background:#111723;border:1px solid #273049;color:#cfe1ff;padding:6px 10px;border-radius:999px;font-size:12px;cursor:pointer}
+  .chip[aria-pressed="true"]{background:#1c2c4e}
+
+  .gallery{padding:12px;display:grid;grid-template-columns:repeat(2,1fr);gap:12px;overflow:auto}
+  .thumb{position:relative;border-radius:12px;background:var(--panel-2);border:1px solid #2a3042;cursor:pointer;overflow:hidden}
+  .thumb img{width:100%;height:110px;object-fit:contain;display:block;filter:grayscale(100%);background:#0e1118}
+  .thumb span{position:absolute;left:6px;bottom:6px;font-size:10px;color:#b9c2d3;background:#10131a;padding:2px 4px;border-radius:4px;border:1px solid #2a3042}
+
+  /* Main */
+  .main{display:grid;grid-template-rows:auto 1fr auto;min-height:0}
+  .toolbar{display:flex;align-items:center;gap:10px;padding:12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .seg{display:flex;border-radius:10px;overflow:hidden;border:1px solid #2a3042}
+  .seg button{background:#141a28;color:#dbe4ff;border:0;padding:8px 12px;cursor:pointer}
+  .seg button[aria-pressed="true"]{background:#223152;color:white}
+  .pill{font-size:12px;color:#c5cee0;background:#121722;border:1px solid #2a3042;padding:6px 8px;border-radius:999px}
+  .range{display:flex;align-items:center;gap:8px}
+  .toolbar .btn{background:#151b28;color:#cfe1ff;border:1px solid #2a3042;padding:8px 10px;border-radius:10px;cursor:pointer}
+  .toolbar .btn:hover{border-color:#3a4561}
+
+  .stage{position:relative;margin:12px;background:#0e1118;border:1px solid var(--line);border-radius:16px;overflow:hidden;min-height:300px}
+  .checker{position:absolute;inset:0;background-image:linear-gradient(45deg,#0a0c12 25%,transparent 25%),linear-gradient(-45deg,#0a0c12 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#0a0c12 75%),linear-gradient(-45deg,transparent 75%,#0a0c12 75%);background-size:20px 20px;background-position:0 0,0 10px,10px -10px,-10px 0px;opacity:.6}
+  canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+
+  .footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-top:1px solid var(--line);color:#9fb0c6;font-size:12px}
+  label.switch{display:inline-flex;align-items:center;gap:8px}
+  label.switch input{width:38px;height:22px;appearance:none;background:#141a28;border:1px solid #2a3042;border-radius:999px;position:relative;outline:none;cursor:pointer}
+  label.switch input:checked{background:#223152}
+  label.switch input::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:white;transition:transform .15s ease}
+  label.switch input:checked::after{transform:translateX(16px)}
+
+  @media (max-width: 980px){.app{grid-template-columns:1fr}.side{order:2;height:42vh}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="logo">
+    <span class="mark">TR</span>
+    <span class="word">TRACY</span>
+    <small>© Strixel Studios, S.H.</small>
+  </div>
+
+  <div class="app">
+    <!-- Sidebar -->
+    <aside class="panel side">
+      <div class="head"><strong>Reference Gallery (B/W)</strong><div style="font-size:12px;color:var(--muted)">Tap to place on canvas • Add your own below</div></div>
+      <div class="filters">
+        <input id="search" type="search" placeholder="Search (pose, face, sword, plane)" />
+        <div class="chips">
+          <button class="chip" data-tag="all" aria-pressed="true">All</button>
+          <button class="chip" data-tag="anime">Anime‑style</button>
+          <button class="chip" data-tag="objects">Objects</button>
+        </div>
+      </div>
+      <div id="gallery" class="gallery" aria-label="Reference images"></div>
+      <div style="padding:10px 12px;border-top:1px solid var(--line);display:grid;gap:8px">
+        <label style="font-size:12px;color:var(--muted)">Add your own (best for specific characters). These load with CORS‑safe data URLs so <em>Download Composite</em> works.</label>
+        <input id="uploader" type="file" accept="image/*" />
+        <div style="display:flex;gap:6px">
+          <input id="urlInput" placeholder="Paste image URL (needs CORS)" style="flex:1;background:#0f141f;border:1px solid #273049;border-radius:10px;padding:8px 10px;color:var(--ink)" />
+          <button id="addUrl" class="chip">Add</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main -->
+    <section class="panel main">
+      <div class="toolbar">
+        <div class="seg" role="tablist" aria-label="Tool">
+          <button id="toolPencil" role="tab" aria-pressed="true" title="Pencil">✏️ Pencil</button>
+          <button id="toolEraser" role="tab" aria-pressed="false" title="Eraser">🩹 Eraser</button>
+        </div>
+        <div class="range" title="Stroke width"><span class="pill">Size</span><input id="size" type="range" min="1" max="32" value="4" /><span id="sizeVal" class="pill">4 px</span></div>
+        <div class="range" title="Reference opacity"><span class="pill">Reference</span><input id="refOpacity" type="range" min="0" max="100" value="35" /><span id="refVal" class="pill">35%</span></div>
+        <button id="undo" class="btn" title="Undo (Ctrl/Cmd+Z)">↶ Undo</button>
+        <button id="redo" class="btn" title="Redo (Ctrl/Cmd+Y)">↷ Redo</button>
+        <button id="clearDraw" class="btn" title="Clear lines">🗑️ Clear</button>
+        <button id="removeRef" class="btn" title="Remove reference">🚫 Remove Ref</button>
+        <div style="margin-left:auto;display:flex;gap:8px">
+          <button id="downloadLines" class="btn" title="Download only your lines (always works)">⬇️ Download Lines</button>
+          <button id="downloadComposite" class="btn" title="Download reference + lines (works with SVG/uploaded refs)">⬇️ Download Composite</button>
+        </div>
+      </div>
+
+      <div class="stage" id="stage">
+        <div class="checker" aria-hidden="true"></div>
+        <canvas id="ref"></canvas>
+        <canvas id="draw"></canvas>
+      </div>
+
+      <div class="footer">
+        <label class="switch"><input id="lockRef" type="checkbox" /> <span>Lock reference</span></label>
+        <span id="status" class="small">Tip: Use a stylus • P/E keys switch tools • Drag‑drop images into the canvas</span>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+// ------------------- Reference Library (inline SVGs = always CORS‑safe) -------------------
+// Note: To respect copyright, these are original, anime‑style line refs (not specific IP).
+const LIB = [
+  // --- Anime‑style characters: faces ---
+  svgRef('Face — 3/4 view (short spiky hair)','anime', face34()),
+  svgRef('Face — front, big eyes','anime', faceFront()),
+  svgRef('Face — side profile','anime', faceSide()),
+  svgRef('Chibi face','anime', faceChibi()),
+  // --- Anime‑style characters: full/half body poses ---
+  svgRef('Pose — katana stance A','anime', katanaA()),
+  svgRef('Pose — katana stance B','anime', katanaB()),
+  svgRef('Pose — sprint / run','anime', runPose()),
+  svgRef('Pose — jump / mid‑air','anime', jumpPose()),
+  svgRef('Pose — cloak silhouette','anime', cloakPose()),
+  svgRef('Pose — ready guard','anime', guardPose()),
+  svgRef('Pose — punch arc','anime', punchPose()),
+  svgRef('Pose — staff / spear','anime', spearPose()),
+  svgRef('Hands — open & fist','anime', handsBasic()),
+  svgRef('Feet — basic angles','anime', feetBasic()),
+  // --- Objects ---
+  svgRef('Airplane (side view)','objects', airplane()),
+  svgRef('Helicopter (simple)','objects', helicopter()),
+  svgRef('Katana (prop)','objects', katanaProp()),
+  svgRef('Tree — maple','objects', treeMaple()),
+  svgRef('Building — simple block','objects', building()),
+  svgRef('Car — compact','objects', carCompact()),
+  svgRef('Cube — perspective','objects', cube()),
+  svgRef('Cylinder — perspective','objects', cylinder()),
+];
+
+function svgRef(name, tag, svg){
+  return { name, tag, url: 'data:image/svg+xml;utf8,' + encodeURIComponent(svg) };
+}
+
+// ------------------- Minimal SVG creators (black & white only) -------------------
+function svgWrap(vb, inner){
+  return `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" shape-rendering="geometricPrecision"><rect width="100%" height="100%" fill="white"/><g fill="none" stroke="black" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">${inner}</g></svg>`;
+}
+
+function face34(){
+  const i = `
+    <circle cx="100" cy="100" r="70"/>
+    <path d="M70 95c8-10 22-10 30 0"/>
+    <path d="M110 92c8-8 20-8 26 0"/>
+    <path d="M72 132c22 14 44 14 66 0"/>
+    <path d="M130 65c0 20-14 32-30 36"/>
+    <path d="M84 60c6-8 14-12 22-14"/>
+  `; return svgWrap('0 0 200 200', i);
+}
+function faceFront(){
+  const i = `
+    <circle cx="100" cy="100" r="70"/>
+    <ellipse cx="78" cy="100" rx="10" ry="14"/><ellipse cx="122" cy="100" rx="10" ry="14"/>
+    <path d="M60 80c10-18 30-22 40-18"/>
+    <path d="M100 134c18 10 36 10 54 0"/>
+  `; return svgWrap('0 0 200 200', i);
+}
+function faceSide(){
+  const i = `
+    <path d="M120 50c-40 0-68 28-68 68 0 38 26 60 48 60"/>
+    <path d="M100 110c14 4 18 10 18 20"/>
+    <path d="M108 86c8 0 14 6 14 12"/>
+    <path d="M120 50c10 8 22 10 32 10"/>
+  `; return svgWrap('0 0 200 200', i);
+}
+function faceChibi(){
+  const i = `
+    <circle cx="100" cy="110" r="50"/>
+    <circle cx="78" cy="110" r="10"/><circle cx="122" cy="110" r="10"/>
+    <path d="M80 140c14 8 26 8 40 0"/>
+  `; return svgWrap('0 0 200 200', i);
+}
+
+function katanaA(){
+  const i = `
+    <path d="M40 150c20-40 30-60 40-90"/>
+    <path d="M80 120c14 8 32 10 50 6"/>
+    <path d="M120 80c20-10 40-20 60-24"/>
+    <path d="M40 150c30 8 70 8 100 0"/>
+  `; return svgWrap('0 0 220 180', i);
+}
+function katanaB(){
+  const i = `
+    <path d="M30 150c10-30 20-60 36-86"/>
+    <path d="M86 96c14 6 26 10 44 8"/>
+    <path d="M120 70c30-10 60-20 80-22"/>
+    <path d="M40 160c36 10 84 10 120 0"/>
+  `; return svgWrap('0 0 240 180', i);
+}
+function runPose(){
+  const i = `
+    <path d="M60 60c20 0 40 12 48 30"/>
+    <path d="M100 90c-10 12-20 30-24 48"/>
+    <path d="M86 140c16 4 34 4 52-2"/>
+    <path d="M86 100c-20-10-30-18-36-28"/>
+  `; return svgWrap('0 0 200 180', i);
+}
+function jumpPose(){
+  const i = `
+    <path d="M80 80c12-22 44-28 66-14"/>
+    <path d="M90 120c16-8 30-18 46-28"/>
+    <path d="M60 150c34 6 68 6 102 0"/>
+  `; return svgWrap('0 0 240 180', i);
+}
+function cloakPose(){
+  const i = `
+    <path d="M60 70c16 10 30 24 36 44"/>
+    <path d="M64 140c22 10 56 10 78 0"/>
+    <path d="M96 82c20-16 40-22 62-16"/>
+  `; return svgWrap('0 0 220 180', i);
+}
+function guardPose(){
+  const i = `
+    <path d="M60 120c14-18 30-24 52-24"/>
+    <path d="M80 90c10-12 24-18 40-18"/>
+    <path d="M70 150c28 6 70 6 98 0"/>
+  `; return svgWrap('0 0 240 180', i);
+}
+function punchPose(){
+  const i = `
+    <path d="M60 120c14-10 30-16 50-18"/>
+    <path d="M110 100c18-6 28-8 46-10"/>
+    <path d="M64 150c30 10 74 10 104 0"/>
+  `; return svgWrap('0 0 240 180', i);
+}
+function spearPose(){
+  const i = `
+    <path d="M50 140c18-26 28-46 38-66"/>
+    <path d="M88 90c18 8 38 12 58 10"/>
+    <path d="M120 60c40-10 78-20 104-24"/>
+  `; return svgWrap('0 0 280 180', i);
+}
+function handsBasic(){
+  const i = `
+    <path d="M60 120c10-12 20-14 30-6 6 4 10 10 10 16"/>
+    <path d="M130 120c10-4 18 0 22 10 2 6 0 12-6 16"/>
+  `; return svgWrap('0 0 220 180', i);
+}
+function feetBasic(){
+  const i = `
+    <path d="M70 140c18 4 36 4 54 0"/>
+    <path d="M140 140c20 4 40 4 60 0"/>
+  `; return svgWrap('0 0 240 180', i);
+}
+
+// Objects
+function airplane(){
+  const i = `
+    <path d="M30 110c60-30 120-30 180 0"/>
+    <path d="M80 100l-30-20"/>
+    <path d="M120 98l40-24"/>
+    <path d="M100 118l-40 24"/>
+    <circle cx="170" cy="110" r="6"/>
+  `; return svgWrap('0 0 240 160', i);
+}
+function helicopter(){
+  const i = `
+    <ellipse cx="90" cy="110" rx="40" ry="16"/>
+    <path d="M30 84h120"/>
+    <path d="M90 84l-60-16"/>
+    <path d="M130 84l60-16"/>
+  `; return svgWrap('0 0 220 160', i);
+}
+function katanaProp(){
+  const i = `
+    <path d="M30 130c80-26 130-38 180-48"/>
+    <rect x="26" y="122" width="14" height="14"/>
+  `; return svgWrap('0 0 240 160', i);
+}
+function treeMaple(){
+  const i = `
+    <path d="M110 150v-30"/>
+    <path d="M110 120c-30-14-40-32-14-46 14-8 30-8 44 0 26 14 16 32-14 46z"/>
+  `; return svgWrap('0 0 220 180', i);
+}
+function building(){
+  const i = `
+    <rect x="60" y="60" width="80" height="90"/>
+    <path d="M60 60l40-20 40 20"/>
+    <path d="M76 82h16M108 82h16M140 82h0"/>
+  `; return svgWrap('0 0 220 180', i);
+}
+function carCompact(){
+  const i = `
+    <path d="M40 120h20l20-24h60l20 24h20v16H40z"/>
+    <circle cx="76" cy="136" r="10"/><circle cx="152" cy="136" r="10"/>
+  `; return svgWrap('0 0 220 160', i);
+}
+function cube(){
+  const i = `
+    <path d="M50 70l50-20 50 20-50 20z"/>
+    <path d="M50 70v60l50 20v-60z"/>
+    <path d="M150 70v60l-50 20"/>
+  `; return svgWrap('0 0 220 180', i);
+}
+function cylinder(){
+  const i = `
+    <ellipse cx="110" cy="70" rx="40" ry="12"/>
+    <path d="M70 70v60c0 6 40 12 40 12s40-6 40-12V70"/>
+  `; return svgWrap('0 0 220 180', i);
+}
+
+// ------------------- DOM: gallery & filters -------------------
+const galleryEl = document.getElementById('gallery');
+const chips = Array.from(document.querySelectorAll('.chip'));
+const search = document.getElementById('search');
+
+function renderGallery(){
+  galleryEl.innerHTML = '';
+  const q = search.value.trim().toLowerCase();
+  const active = chips.find(c=>c.getAttribute('aria-pressed')==='true').dataset.tag;
+  LIB.filter(x => (active==='all'||x.tag===active) && (!q || x.name.toLowerCase().includes(q)))
+     .forEach(item => addThumb(item));
+}
+
+function addThumb(item){
+  const wrap = document.createElement('div'); wrap.className='thumb';
+  const img = new Image(); img.draggable=false; img.alt = item.name + ' (B/W)'; img.src = item.url;
+  const label = document.createElement('span'); label.textContent = item.name;
+  wrap.appendChild(img); wrap.appendChild(label);
+  wrap.addEventListener('click', async () => { const im = await makeImg(item.url); placeReference(im, /*safe*/true); });
+  galleryEl.appendChild(wrap);
+}
+
+chips.forEach(ch => ch.addEventListener('click',() => { chips.forEach(c=>c.setAttribute('aria-pressed','false')); ch.setAttribute('aria-pressed','true'); renderGallery(); }));
+search.addEventListener('input', renderGallery);
+
+// Uploader (data URL = safe for composite download)
+const uploader = document.getElementById('uploader');
+uploader.addEventListener('change', (e) => {
+  const f = e.target.files && e.target.files[0]; if(!f) return;
+  const rd = new FileReader(); rd.onload = () => { const img = new Image(); img.onload=()=>placeReference(img, /*safe*/true); img.src = rd.result; };
+  rd.readAsDataURL(f);
+});
+
+// URL adder (may be unsafe for composite if server lacks CORS)
+const urlInput = document.getElementById('urlInput');
+const addUrl = document.getElementById('addUrl');
+addUrl.addEventListener('click', async () => {
+  const url = urlInput.value.trim(); if(!url) return;
+  try { const img = await makeImg(url, /*withCORS*/true); placeReference(img, /*safe*/false); }
+  catch { alert('Could not load that URL. Tip: upload the image instead, or host it with CORS enabled.'); }
+});
+
+function makeImg(src, cors){ return new Promise((res,rej)=>{ const im = new Image(); if(cors) im.crossOrigin='anonymous'; im.onload=()=>res(im); im.onerror=rej; im.src=src; }); }
+
+// ------------------- Canvas setup -------------------
+const stage = document.getElementById('stage');
+const refCanvas = document.getElementById('ref');
+const drawCanvas = document.getElementById('draw');
+const refCtx = refCanvas.getContext('2d');
+const drawCtx = drawCanvas.getContext('2d');
+
+let tool = 'pencil', drawing=false, last=null, strokeSize=4, refOpacity=.35, refLocked=false;
+let refImage=null, refIsSafe=true; // refIsSafe -> composite download allowed
+const undoStack=[], redoStack=[], MAX_STACK=40;
+
+function fit(){ const r=stage.getBoundingClientRect(); [refCanvas,drawCanvas].forEach(c=>{c.width=r.width|0;c.height=r.height|0}); redrawRef(); last=null; }
+window.addEventListener('resize', fit); setTimeout(fit,0);
+
+function placeReference(img, safe){ refImage = img; refIsSafe = !!safe; redrawRef(); }
+function redrawRef(){ refCtx.clearRect(0,0,refCanvas.width,refCanvas.height); if(!refImage) return; const W=refCanvas.width,H=refCanvas.height; const pad=.1, maxW=W*(1-pad*2), maxH=H*(1-pad*2); const ratio=Math.min(maxW/refImage.width, maxH/refImage.height); const dw=refImage.width*ratio, dh=refImage.height*ratio; const dx=((W-dw)/2)|0, dy=((H-dh)/2)|0; refCtx.save(); refCtx.globalAlpha=refOpacity; refCtx.drawImage(refImage,dx,dy,dw,dh); refCtx.restore(); }
+
+function clearDraw(){ drawCtx.clearRect(0,0,drawCanvas.width,drawCanvas.height); }
+function snapshot(){ try{ const d=drawCtx.getImageData(0,0,drawCanvas.width,drawCanvas.height); undoStack.push(d); if(undoStack.length>MAX_STACK) undoStack.shift(); redoStack.length=0; }catch{}}
+function restore(d){ if(!d) return; drawCanvas.width=drawCanvas.width; drawCtx.putImageData(d,0,0); }
+
+function pt(e){ const r=drawCanvas.getBoundingClientRect(); return { x:(e.clientX-r.left)*(drawCanvas.width/r.width), y:(e.clientY-r.top)*(drawCanvas.height/r.height) } }
+function line(a,b){ drawCtx.beginPath(); drawCtx.moveTo(a.x,a.y); drawCtx.lineTo(b.x,b.y); drawCtx.stroke(); }
+
+function setMode(){ if(tool==='pencil'){ drawCtx.globalCompositeOperation='source-over'; drawCtx.strokeStyle='#000'; } else { drawCtx.globalCompositeOperation='destination-out'; drawCtx.strokeStyle='rgba(0,0,0,1)'; } drawCtx.lineCap='round'; drawCtx.lineJoin='round'; drawCtx.lineWidth=strokeSize; }
+
+function down(e){ if(e.pointerType==='mouse' && e.button!==0) return; drawing=true; last=pt(e); setMode(); snapshot(); e.preventDefault(); }
+function move(e){ const p=pt(e); if(!drawing){ return } setMode(); const mid={x:(last.x+p.x)/2,y:(last.y+p.y)/2}; line(last,mid); line(mid,p); last=p; e.preventDefault(); }
+function up(e){ if(!drawing) return; drawing=false; last=null; e.preventDefault(); }
+['pointerdown','pointermove','pointerup','pointercancel','pointerleave'].forEach(t=>drawCanvas.addEventListener(t,(e)=>{ if(t==='pointerdown') down(e); else if(t==='pointermove') move(e); else up(e); },{passive:false}));
+stage.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
+
+// Controls
+const toolP=document.getElementById('toolPencil');
+const toolE=document.getElementById('toolEraser');
+const size=document.getElementById('size');
+const sizeVal=document.getElementById('sizeVal');
+const refOpacityInput=document.getElementById('refOpacity');
+const refVal=document.getElementById('refVal');
+const lockRef=document.getElementById('lockRef');
+
+function setTool(t){ tool=t; toolP.setAttribute('aria-pressed',t==='pencil'); toolE.setAttribute('aria-pressed',t==='eraser'); }
+
+toolP.addEventListener('click',()=>setTool('pencil'));
+toolE.addEventListener('click',()=>setTool('eraser'));
+size.addEventListener('input',(e)=>{ strokeSize=+e.target.value||1; sizeVal.textContent=`${strokeSize} px`; });
+refOpacityInput.addEventListener('input',(e)=>{ refOpacity=(+e.target.value||0)/100; refVal.textContent=`${Math.round(refOpacity*100)}%`; redrawRef(); });
+lockRef.addEventListener('change',()=>{ refLocked=lockRef.checked; });
+
+// Undo/Redo/Clear/Remove
+const undoBtn=document.getElementById('undo');
+const redoBtn=document.getElementById('redo');
+const clearBtn=document.getElementById('clearDraw');
+const removeRefBtn=document.getElementById('removeRef');
+undoBtn.addEventListener('click',()=>{ if(!undoStack.length) return; const last=undoStack.pop(); try{ const cur=drawCtx.getImageData(0,0,drawCanvas.width,drawCanvas.height); redoStack.push(cur); }catch{} restore(last); });
+redoBtn.addEventListener('click',()=>{ if(!redoStack.length) return; const d=redoStack.pop(); try{ const cur=drawCtx.getImageData(0,0,drawCanvas.width,drawCanvas.height); undoStack.push(cur); }catch{} restore(d); });
+clearBtn.addEventListener('click',()=>{ snapshot(); clearDraw(); });
+removeRefBtn.addEventListener('click',()=>{ refImage=null; redrawRef(); });
+
+// Downloads
+const dlLines=document.getElementById('downloadLines');
+const dlComp=document.getElementById('downloadComposite');
+
+dlLines.addEventListener('click',()=>{ try{ const url=drawCanvas.toDataURL('image/png'); save(url,'tracy-lines.png'); }catch{ alert('Could not export lines.'); } });
+
+dlComp.addEventListener('click',()=>{ const temp=document.createElement('canvas'); temp.width=drawCanvas.width; temp.height=drawCanvas.height; const t=temp.getContext('2d'); try{ if(refImage){ t.drawImage(refCanvas,0,0); } t.drawImage(drawCanvas,0,0); const url=temp.toDataURL('image/png'); save(url,'tracy-composite.png'); }catch(e){ alert('Composite download was blocked by the image\'s server (CORS). Use Upload or Download Lines.'); } });
+
+function save(url,name){ const a=document.createElement('a'); a.href=url; a.download=name; a.click(); }
+
+// Keyboard shortcuts
+window.addEventListener('keydown',(e)=>{ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undoBtn.click();} if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();redoBtn.click();} if(e.key==='p') setTool('pencil'); if(e.key==='e') setTool('eraser'); });
+
+// Drag‑drop images
+stage.addEventListener('dragover',e=>{e.preventDefault();});
+stage.addEventListener('drop',e=>{ e.preventDefault(); const f=e.dataTransfer.files&&e.dataTransfer.files[0]; if(f){ const rd=new FileReader(); rd.onload=()=>{ const img=new Image(); img.onload=()=>placeReference(img,true); img.src=rd.result; }; rd.readAsDataURL(f); } });
+
+// Seed default
+renderGallery();
+if(LIB.length){ const img=new Image(); img.onload=()=>placeReference(img,true); img.src=LIB[0].url; }
+</script>
+</body>
+</html>
